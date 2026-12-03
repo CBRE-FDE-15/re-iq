@@ -4,10 +4,8 @@ import logging
 
 import streamlit as st
 
-from app.services.triage_analyzer import (
-    TriageAnalyzerError,
-    analyze_maintenance_request,
-)
+from app.exceptions import REIQError
+from app.services.triage_analyzer import analyze_maintenance_request
 
 logging.basicConfig(level=logging.INFO)
 
@@ -28,7 +26,7 @@ if st.button("Analyze request", type="primary"):
         with st.spinner("Analyzing the request..."):
             try:
                 analysis = analyze_maintenance_request(request_text)
-            except (TriageAnalyzerError, ValueError) as exc:
+            except REIQError as exc:
                 st.error(str(exc))
             else:
                 st.subheader("Analysis")

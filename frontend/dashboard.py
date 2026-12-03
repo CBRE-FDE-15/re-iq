@@ -1,18 +1,33 @@
 """RE-IQ Day 01 Smart Maintenance Triage Lens."""
 
+from collections import deque
 import sys
 from pathlib import Path
 
 import streamlit as st
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.services.triage_analyzer import (
-    TriageAnalyzerError,
-    analyze_maintenance_request,
+from app.config import get_settings
+from app.exceptions import (
+    ConfigurationError,
+    InvalidRequestError,
+    LLMRefusalError,
+    LLMServiceError,
 )
+from app.prompts.triage_prompts import PROMPT_VERSION
+from app.services.triage_analyzer import analyze_maintenance_request
+
+LOG_FILE_PATH = PROJECT_ROOT / "logs" / "reiq.log"
+
+
+def read_recent_log_lines(path: Path, line_count: int = 5) -> list[str]:
+    """Return the most recent log lines without loading the complete file."""
+    with path.open(encoding="utf-8", errors="replace") as log_file:
+        return list(deque(log_file, maxlen=line_count))
+
 
 st.set_page_config(
     page_title="RE-IQ | Smart Maintenance Triage Lens (Day 01)",
@@ -66,6 +81,27 @@ with st.sidebar:
             st.session_state["analysis_error"] = None
             st.session_state["analysis_run_id"] += 1
 
+    with st.expander("System & Telemetry Status"):
+        st.caption(f"PROMPT_VERSION: {PROMPT_VERSION}")
+        try:
+            settings = get_settings()
+        except ConfigurationError:
+            st.error("Configuration unavailable. Check the required values in your local .env.")
+        else:
+            st.write(f"OPENAI_MODEL: `{settings.openai_model}`")
+            st.write(f"MAX_RETRIES: `{settings.max_retries}`")
+
+        if LOG_FILE_PATH.exists():
+            try:
+                recent_lines = read_recent_log_lines(LOG_FILE_PATH)
+            except OSError as exc:
+                st.warning(f"Unable to read the operational log ({type(exc).__name__}).")
+            else:
+                st.caption("Last 5 lines of logs/reiq.log")
+                st.code("".join(recent_lines), language="text")
+        else:
+            st.info("No operational log file is available yet.")
+
 request_text = st.text_area(
     "Incoming maintenance request",
     key="maintenance_request_text",
@@ -89,8 +125,22 @@ if st.button(
                     request_text
                 )
                 st.session_state["analysis_run_id"] += 1
-            except (TriageAnalyzerError, ValueError) as exc:
-                st.session_state["analysis_error"] = str(exc)
+            except InvalidRequestError:
+                st.session_state["analysis_error"] = (
+                    "Enter a non-empty maintenance request of no more than 4000 characters."
+                )
+            except ConfigurationError:
+                st.session_state["analysis_error"] = (
+                    "OpenAI configuration is incomplete. Check your local .env settings."
+                )
+            except LLMRefusalError:
+                st.session_state["analysis_error"] = (
+                    "The model could not analyze this request. Review it and try again."
+                )
+            except LLMServiceError:
+                st.session_state["analysis_error"] = (
+                    "The analysis service is unavailable. Please try again shortly."
+                )
 
 if st.session_state["analysis_error"]:
     st.error(st.session_state["analysis_error"])
