@@ -1,0 +1,6 @@
+openai>=1.66.0
+pydantic>=2.0
+python-dotenv>=1.0
+streamlit>=1.30
+pytest>=8.0
+tenacity>=8.2.0
